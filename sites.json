@@ -1,0 +1,30 @@
+[
+    {
+        "name": "smith-river",
+        "latitude": 41.894592,
+        "longitude": -124.165043,
+        "stations": [
+            {
+                "provider": "CIMIS",
+                "id": "263",
+                "name": "Smith River",
+                "latitude": 41.894592,
+                "longitude": -124.165043
+            },
+            {
+                "provider": "CDEC",
+                "id": "DR2",
+                "name": "Dr Fine Bridge 2",
+                "latitude": 41.880173,
+                "longitude": -124.148283
+            },
+            {
+                "provider": "NOAA",
+                "id": "US1CADN0006",
+                "name": "Smith River 1.1 SSE (CoCoRaHS CA-DN-6)",
+                "latitude": 41.915283,
+                "longitude": -124.135986
+            }
+        ]
+    }
+]
