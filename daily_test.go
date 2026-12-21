@@ -12,8 +12,23 @@ import (
 
 	"github.com/dl-alexandre/agweather-go"
 	"github.com/dl-alexandre/agweather-go/cdec"
+	"github.com/dl-alexandre/agweather-go/cimis"
 	"github.com/dl-alexandre/agweather-go/noaa"
 )
+
+func TestCIMISRainUnits(t *testing.T) {
+	for _, unit := range []string{"(mm)", "mm", " (MM) ", ""} {
+		r := weather.CIMISRain(&cimis.MeasurementValue{Value: "5.60", Qc: " ", Unit: unit})
+		if r.MM == nil || *r.MM != 5.6 || r.Source != weather.CIMIS {
+			t.Errorf("unit %q: %+v", unit, r)
+		}
+	}
+	for _, unit := range []string{"(in)", "(mm", "mm/day"} {
+		if weather.CIMISRain(&cimis.MeasurementValue{Value: "1", Unit: unit}).MM != nil {
+			t.Errorf("unexpected metric amount for %q", unit)
+		}
+	}
+}
 
 func testSources(t *testing.T) weather.Sources {
 	t.Helper()
@@ -27,7 +42,7 @@ func testSources(t *testing.T) weather.Sources {
 				t.Error("wrong station")
 			}
 			fmt.Fprint(w, `{"Data":{"Providers":[{"Records":[
-            {"Date":"2026-12-14","Station":"263","DayPrecip":{"Value":"0"},"DayAsceEto":{"Value":"2.3"}},
+            {"Date":"2026-12-14","Station":"263","DayPrecip":{"Value":"0","Unit":"(mm)"},"DayAsceEto":{"Value":"2.3","Unit":"(mm)"}},
             {"Date":"2026-12-15","Station":"263","DayPrecip":{"Value":"1.4","Qc":"H"},"DayAsceEto":{"Value":"","Qc":"M"}}
             ]}]}}`)
 		case "/SpatialWeb/GetDataBySpatialCoordinates":

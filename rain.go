@@ -13,6 +13,8 @@ import (
 // Each day retains the original CIMIS reading and QC even when a secondary
 // measurement is used. A nil MM is unknown, never a dry-day observation.
 type Rainfall struct {
+	GaugeMM *float64 `json:"cdec_precipitation_mm"`
+	Anomaly string   `json:"precipitation_anomaly"`
 	MM      *float64 `json:"precipitation_mm"`
 	Source  string   `json:"precipitation_source"`
 	CIMISMM *float64 `json:"cimis_precipitation_mm"`
@@ -35,7 +37,8 @@ func cimisAmount(m *cimis.MeasurementValue) (*float64, string) {
 	}
 	qc := strings.TrimSpace(m.Qc)
 	unit := strings.ToLower(strings.TrimSpace(m.Unit))
-	if unit != "" && unit != "mm" {
+	// CIMIS station responses label metric precipitation as "(mm)".
+	if unit != "" && unit != "mm" && unit != "(mm)" {
 		return nil, qc
 	}
 	return millimeters(m.Value), qc
@@ -61,16 +64,29 @@ func CIMISRain(m *cimis.MeasurementValue) Rainfall {
 
 // WithGauge fills a gap without erasing the original CIMIS reading.
 func (rain Rainfall) WithGauge(gauge string, r cdec.GaugeDay) Rainfall {
-	if rain.MM != nil {
-		return rain
-	}
 	rain.Gauge = gauge
 	rain.GaugeQC = r.Flag
+	rain.GaugeMM = nil
 	if r.Flag == "" {
-		rain.MM = &r.MM
-		rain.Source = CDEC
+		rain.GaugeMM = &r.MM
+		if rain.MM == nil {
+			rain.MM = rain.GaugeMM
+			rain.Source = CDEC
+		}
 	}
 	return rain
+}
+
+// Screen checks a fresh CIMISRain(...).WithGauge(...) result before storage.
+func (r *Rainfall) Screen(date string, observers map[string]Observation) {
+	var primary *float64
+	if r.Source == CIMIS {
+		primary = r.MM
+	}
+	r.Anomaly = RainAnomaly(date, primary, r.GaugeMM, observers)
+	if r.Anomaly == DryObserverWindow {
+		r.MM, r.Source = nil, ""
+	}
 }
 
 func (r Rainfall) String() string {
@@ -86,6 +102,9 @@ func (r Rainfall) String() string {
 	}
 	if r.GaugeQC != "" {
 		value += " CDEC-QC=" + r.GaugeQC
+	}
+	if r.Anomaly != "" && r.GaugeMM != nil {
+		value += fmt.Sprintf(" [%s, gauge=%gmm]", r.Anomaly, *r.GaugeMM)
 	}
 	return value
 }

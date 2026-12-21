@@ -34,19 +34,21 @@ type Observation struct {
 }
 
 type Day struct {
+	Anomaly      string        `json:"precipitation_anomaly,omitempty"`
 	Date         string        `json:"date"`
 	Observations []Observation `json:"observations"`
 	Selected     *Observation  `json:"selected"`
 }
 
 type Report struct {
-	Irrigation *Irrigation `json:"irrigation,omitempty"`
-	Site       Site        `json:"site"`
-	Metric     string      `json:"metric"`
-	Days       []Day       `json:"days"`
-	Covered    int         `json:"covered_days"`
-	TotalMM    *float64    `json:"total_mm"`
-	Warnings   []string    `json:"warnings,omitempty"`
+	RainScreened bool        `json:"rain_screened,omitempty"`
+	Irrigation   *Irrigation `json:"irrigation,omitempty"`
+	Site         Site        `json:"site"`
+	Metric       string      `json:"metric"`
+	Days         []Day       `json:"days"`
+	Covered      int         `json:"covered_days"`
+	TotalMM      *float64    `json:"total_mm"`
+	Warnings     []string    `json:"warnings,omitempty"`
 }
 
 // Sources may be replaced independently for testing, cache reads or offline use.
@@ -88,13 +90,24 @@ func (s Sources) Daily(site Site, metric string, start, end time.Time, compare b
 		if st, ok := site.Station(CDEC); ok {
 			stations = append(stations, st)
 		}
-		if st, ok := site.Station(NOAA); ok && compare {
+		if st, ok := site.Station(NOAA); ok {
 			stations = append(stations, st)
 		}
 	}
 	available := false
+	var observers map[string]Observation
 	for _, st := range stations {
-		data, err := s.read(st, metric, start, end)
+		var data map[string]Observation
+		var err error
+		if st.Provider == NOAA {
+			if !compare && !report.needsObserver() {
+				continue
+			}
+			data, err = s.ObserverRain(st.ID, start, end)
+			observers = data
+		} else {
+			data, err = s.read(st, metric, start, end)
+		}
 		if err != nil {
 			report.Warnings = append(report.Warnings, fmt.Sprintf("%s %s: %v", st.Provider, st.ID, err))
 			continue
@@ -131,6 +144,16 @@ func (s Sources) Daily(site Site, metric string, start, end time.Time, compare b
 	if !available {
 		return report, errors.New(strings.Join(report.Warnings, " | "))
 	}
+	if metric == Precipitation {
+		report.screenRain(observers)
+	}
+	report.summarize()
+	return report, nil
+}
+
+func (report *Report) summarize() {
+	report.Covered = 0
+	report.TotalMM = nil
 	var sum float64
 	for _, day := range report.Days {
 		if day.Selected != nil {
@@ -142,7 +165,6 @@ func (s Sources) Daily(site Site, metric string, start, end time.Time, compare b
 		total := math.Round(sum*1000) / 1000
 		report.TotalMM = &total
 	}
-	return report, nil
 }
 
 func dayLabel(t time.Time) time.Time {
@@ -218,7 +240,7 @@ func (s Sources) read(st Station, metric string, start, end time.Time) (map[stri
 			if len(flags) > 1 {
 				o.QC = flags[1]
 			}
-			if flags[0] == "T" {
+			if flags[0] == "T" && o.QC == "" {
 				o.MM = nil
 				o.QC = "trace"
 			}
